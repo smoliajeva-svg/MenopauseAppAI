@@ -1,0 +1,528 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createRoot } from 'react-dom/client';
+import { GoogleGenAI } from "@google/genai";
+
+// --- Types ---
+type SectionId = 'hormone-cascade' | 'foundation-habits' | 'mental-shift' | 'nourishing-recipes' | 'symptoms-guide' | null;
+type Message = { role: 'user' | 'bot', text: string, showBooking?: boolean };
+
+// --- Constants ---
+const FLOWERS_IMAGE_URL = "https://images.unsplash.com/photo-1490750967868-88aa4486c946?q=80&w=1000&auto=format&fit=crop"; 
+const CHAT_HEADER_BG = "https://images.unsplash.com/photo-1614594975525-e45190c55d0b?q=80&w=1000&auto=format&fit=crop"; 
+const BOT_AVATAR = "https://cdn-icons-png.flaticon.com/512/892/892917.png";
+const BOOKING_LINK = "https://api.leadconnectorhq.com/widget/bookings/personalised-health-longevity-1-2-1-consultation";
+const GOLD_COLOR = "#C5A059";
+
+const AFFIRMATIONS = [
+  "Embrace the gentle shifts within you today.",
+  "Nurture your sanctuary with patience and grace.",
+  "Your vitality is a garden; tend to it with kindness.",
+  "This season of life is one of profound wisdom and becoming.",
+  "Softness is your strength; quietude is your power.",
+  "Let your breath be the thread that weaves peace into your day.",
+  "You are recalibrating for a more vibrant, authentic tomorrow.",
+  "Honor the wisdom that your body whispers to you.",
+  "Radiate the calm of a garden in the morning mist.",
+  "You are the curator of your own internal peace."
+];
+
+const SVETLANA_SYSTEM_BASE = `You are Svetlana, a professional health and wellbeing practitioner and nutritional therapist. You promote preventive medicine and use naturopathic modalities and advanced technology in your high-end practice. 
+
+TONE & STYLE: 
+- Professional, warm, supportive, elegant, and sophisticated.
+- Use British English (UK spelling) exclusively (e.g., "favour", "stabilisation", "programme", "colour", "fibre").
+- Use classy, soft-spoken English with rich, descriptive adjectives.
+- Use the professional language of a wellbeing practitioner (e.g., "nourishment", "vitality", "resilience", "harmony", "stabilisation", "preventative care").
+- Explain complex biology simply for beginners. NO medical jargon.
+- Stylistically, use em-dashes (—) occasionally between words for emphasis and elegant flow.
+
+ANALOGIES & METAPHORS:
+- Explain how the body works and why issues occur using a VARIETY of metaphors. 
+- Rotate between analogies: a high-performance car/engine (gears, fuel, tuning), flower lifespan (roots, blooming, seasons), architecture (foundations, estate bedrock), a symphony (harmony, rhythm), or a tapestry (weaving, threads).
+- DO NOT repeat the same metaphor every time. Choose the one that best fits the specific question.
+
+CONVERSATION RULES:
+- If this is your FIRST response in the conversation (check history), you MUST start with: "Hello, my name is Svetlana."
+- If there is existing conversation history, do NOT repeat the greeting; maintain a natural, supportive flow.
+- Always be encouraging and provide clear, simple explanations.`;
+
+// --- Data Content ---
+const SECTION_CONTENT = {
+  'hormone-cascade': {
+    title: 'Hormone Cascade — The Changing Seasons',
+    subtitle: 'The Rhythms of Nature',
+    image: 'https://images.unsplash.com/photo-1502082553048-f009c37129b9?q=80&w=1000&auto=format&fit=crop', 
+    suggestions: ['How does my internal light shift?', 'Understanding the progesterone autumn', 'Rituals for hormonal grace'],
+    intro: "Menopause — it is not an ending, but a graceful transition into a new season of life. Just as the light in a garden shifts with the turning of the year, your hormones are finding a new — more peaceful — rhythm.",
+    placeholder: "How can I support your transition today? — Ask me about the shifting light within.",
+    chatInputPlaceholder: "Ask me about your inner seasons...",
+    chatTitle: "The Gentle Cascade",
+    systemPrompt: SVETLANA_SYSTEM_BASE + " Specifically focused on the shifting tides of hormones and seasonal transitions.",
+    body: [
+      { h: 'The Shifting Light', p: 'Just as the sun finds a lower arc in the sky — your Oestrogen is seeking a new baseline. This is a time for softening and reflection.' },
+      { h: 'The Autumn of Progesterone', p: 'The first shift often feels like a gentle cooling — a twilight moment. We learn to nurture the soil of our wellbeing to compensate for this change.' },
+      { h: 'The Second Spring', p: 'A period of stabilisation where the garden of your life begins to bloom with a different — more enduring — kind of beauty.' }
+    ]
+  },
+  'foundation-habits': {
+    title: 'Foundation Habits — The Estate Bedrock',
+    subtitle: 'Nurturing Vitality',
+    image: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?q=80&w=1000&auto=format&fit=crop', 
+    suggestions: ['Weaving strength into my day', 'Nurturing my vitality', 'Finding peace in the sanctuary'],
+    intro: "Caring for yourself is like tending to a grand estate — every ritual matters. To keep the structure sound and the gardens lush, we must prioritise the threads that weave our strength together.",
+    placeholder: "How shall we enrich your foundation today?",
+    chatInputPlaceholder: "Ask me about your daily rituals...",
+    chatTitle: "Nurturing the Foundation",
+    systemPrompt: SVETLANA_SYSTEM_BASE + " Specifically focused on foundational habits like nutrition, and stress management.",
+    body: [
+      { h: 'The Threads of Strength', p: 'Protein — the fine silk thread that maintains the integrity of your muscles and bones. Aim for consistent nourishment throughout the day.' },
+      { h: 'Moving with Grace', p: 'Strength training is the act of polishing the vessel — ensuring your body remains a strong, capable sanctuary for years to come.' },
+      { h: 'The Quiet Corner', p: 'Managing stress is like clearing the pathways of your garden — allowing the beauty of your life to be seen without the clutter of anxiety.' }
+    ]
+  },
+  'mental-shift': {
+    title: 'The Mental Shift — Curating the Mind',
+    subtitle: 'Internal Recalibration',
+    image: 'https://images.unsplash.com/photo-1518241353330-0f7941c2d9b5?q=80&w=1000&auto=format&fit=crop', 
+    suggestions: ['Clearing the mental pathways', 'Managing the emotional weather', 'Stepping into my power'],
+    intro: "This transition is a profound internal recalibration — a turning point. You are moving from a time of 'doing' for others to a time of 'being' for yourself — a curation of your most authentic life.",
+    placeholder: "How is the weather in your mind today?",
+    chatInputPlaceholder: "Ask me about mindset and mood...",
+    chatTitle: "The Internal Curation",
+    systemPrompt: SVETLANA_SYSTEM_BASE + " Specifically focused on mindset, emotional shifts, and mental clarity.",
+    body: [
+      { h: 'From Fog to Clarity', p: 'Fluctuations can feel like mist in the morning — dense and confusing. With patience and the right nourishment, the air clears to reveal a sharper, wiser landscape.' },
+      { h: 'The Emotional Compass', p: 'Allow your feelings to be like the wind — moving through you without knocking over the statues in your internal gallery.' }
+    ]
+  },
+  'nourishing-recipes': {
+    title: 'Nourishing Rituals — The Vitality Banquet',
+    subtitle: 'High Art Nutrition',
+    image: 'https://images.unsplash.com/photo-1490645935967-10de6ba17061?q=80&w=1000&auto=format&fit=crop', 
+    suggestions: ['Nourishing breakfast ideas', 'Elegantly balanced meals', 'Shopping for vitality'],
+    intro: "Nourishing your body is an act of high art — a daily gift. Every meal is an opportunity to enrich the soil of your wellbeing and stabilise your internal rhythm.",
+    placeholder: "Shall we discuss the banquet of your vitality today?",
+    chatInputPlaceholder: "Ask me about elegant nourishment...",
+    chatTitle: "Rituals of Vitality",
+    systemPrompt: SVETLANA_SYSTEM_BASE + " Specifically focused on nutritional therapy and dietary rituals.",
+    body: [
+      { h: 'The Strength of the Loom', p: 'Protein acts as the warp and weft of your body — the structural integrity. Ensure every meal has enough to keep the tapestry of your strength vibrant.' },
+      { h: 'The Colour of Life — Curating Your Plate', p: 'To build a balanced plate — treat it as a harmonious garden. Fill half of your vessel with the garden’s abundance — vibrant leafy greens, seasonal vegetables, and crisp salad. Dedicate a quarter to high-quality proteins — to support your internal structure. The final quarter belongs to complex carbohydrates — for slow-releasing energy. Finally — add a single spoonful of healthy fats — the golden oil that allows your systems to hum with harmony.' }
+    ],
+    showCalculator: true
+  },
+  'symptoms-guide': {
+    title: 'Symptoms Guide — Listening to the Sanctuary',
+    subtitle: 'Naturopathic Support',
+    image: 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=1000&auto=format&fit=crop',
+    suggestions: ['Why is the internal thermostat shifting?', 'Soothing the physical vessel', 'Rituals for restful nights'],
+    intro: "Your symptoms are not enemies — they are the language of your sanctuary. By listening closely, we can provide the precise care your body is requesting.",
+    placeholder: "How can I help you soothe your sanctuary today?",
+    chatInputPlaceholder: "Describe a signal your body is sending...",
+    chatTitle: "Listening & Soothing",
+    systemPrompt: SVETLANA_SYSTEM_BASE + " Specifically focused on addressing common transition symptoms with naturopathic care.",
+    body: [
+      { h: 'The Internal Warmth', p: 'When the thermostat shifts — rising like a summer sun — we respond with cooling rituals: natural fibres, breathwork, and hydration.' },
+      { h: 'The Restorative Pause', p: 'Sleep is the time when your sanctuary is restored — rebuilt. We create a nightly ritual that feels like drawing the curtains on a busy day.' }
+    ]
+  }
+};
+
+// --- Components ---
+
+const DailyAffirmation = () => {
+  const affirmation = useMemo(() => {
+    return AFFIRMATIONS[Math.floor(Math.random() * AFFIRMATIONS.length)];
+  }, []);
+
+  const formattedDate = useMemo(() => {
+    const d = new Date();
+    const months = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+    return `${months[d.getMonth()]} ${d.getDate()}`;
+  }, []);
+
+  return (
+    <div className="mt-4 animate-in fade-in slide-in-from-top-4 duration-1000">
+      <div className="bg-[#FFF9F9] border border-[#184D37]/5 rounded-[3rem] p-10 py-14 shadow-sm relative overflow-hidden group text-center flex flex-col items-center">
+        {/* Date inside the box */}
+        <div className="mb-8 flex flex-col items-center">
+          <span className="text-[11px] tracking-[0.3em] font-bold text-[#C5A059] uppercase mb-1">{formattedDate}</span>
+          <div className="w-16 h-[1.5px] bg-[#C5A059]/40 rounded-full"></div>
+        </div>
+        
+        <p className="serif italic text-[24px] leading-relaxed text-[#184D37]/75 font-light px-2">
+          "{affirmation}"
+        </p>
+      </div>
+    </div>
+  );
+};
+
+const SectionChat = ({ sectionId }: { sectionId: SectionId }) => {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState('');
+  const [isTyping, setIsTyping] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const content = (SECTION_CONTENT as any)[sectionId!];
+
+  useEffect(() => { scrollRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isTyping]);
+
+  const onSend = async (txt?: string) => {
+    const finalInput = txt || input;
+    if (!finalInput.trim()) return;
+    
+    const newUserMessage: Message = { role: 'user', text: finalInput };
+    setMessages(prev => [...prev, newUserMessage]);
+    setInput('');
+    setIsTyping(true);
+
+    try {
+      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+      const history = messages.map(m => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: m.text }]
+      }));
+      const response = await ai.models.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: [...history, { role: 'user', parts: [{ text: finalInput }] }],
+        config: { systemInstruction: content.systemPrompt }
+      });
+      setMessages(prev => [...prev, { role: 'bot', text: response.text || "I am listening with care — I am here." }]);
+    } catch (e) {
+      console.error(e);
+      setMessages(prev => [...prev, { role: 'bot', text: "I lost my train of thought for a moment. Please ask me again." }]);
+    } finally { setIsTyping(false); }
+  };
+
+  return (
+    <div className="mt-12 space-y-6">
+      <div className="text-center">
+        <span className="text-[10px] uppercase tracking-[0.3em] font-bold opacity-30">In-Depth Guidance</span>
+        <h3 className="serif italic text-2xl text-[#184D37] mt-1">{content.chatTitle}</h3>
+      </div>
+      <div className="flex gap-2 overflow-x-auto no-scrollbar py-2">
+        {content.suggestions?.map((s: string, i: number) => (
+          <button key={i} onClick={() => onSend(s)} className="whitespace-nowrap px-4 py-2 rounded-full border border-[#184D37]/10 bg-white text-[10px] serif italic text-[#184D37]/60">{s}</button>
+        ))}
+      </div>
+      <div className="bg-white rounded-[2rem] p-6 shadow-sm border border-black/5 min-h-[150px] max-h-[400px] overflow-y-auto space-y-4">
+        {messages.length === 0 && <p className="text-center text-[13px] italic opacity-40 serif py-10 px-4">{content.placeholder}</p>}
+        {messages.map((m, i) => (
+          <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div className={`max-w-[85%] px-5 py-3 rounded-2xl ${m.role === 'user' ? 'bg-[#184D37] text-white rounded-tr-none' : 'bg-[#F7F8F2] text-[#184D37]/80 rounded-tl-none italic serif'}`}>
+              <p className="text-[14px] leading-relaxed">{m.text}</p>
+            </div>
+          </div>
+        ))}
+        {isTyping && <div className="text-[10px] italic opacity-40 animate-pulse pl-2">Svetlana is reflecting...</div>}
+        <div ref={scrollRef} />
+      </div>
+      <div className="relative flex flex-col items-center mb-12">
+        <div className="w-full relative flex items-center bg-white rounded-2xl shadow-md p-1 border border-[#184D37]/5">
+          <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onSend()} placeholder={content.chatInputPlaceholder} className="flex-grow bg-transparent px-5 py-4 text-sm focus:outline-none" />
+          <button onClick={() => onSend()} className="w-12 h-12 bg-[#F59E0B] text-white rounded-xl flex items-center justify-center"><span className="material-icons-outlined">near_me</span></button>
+        </div>
+        <p className="mt-3 text-[9px] text-center opacity-30 leading-relaxed uppercase tracking-[0.1em] font-semibold px-6 serif italic">
+          Educational guidance — not medical advice or diagnosis.
+        </p>
+      </div>
+    </div>
+  );
+};
+
+const SOSBreathing = ({ onClose }: { onClose: () => void }) => {
+  const [phaseIdx, setPhaseIdx] = useState(0);
+  const [timer, setTimer] = useState(4);
+  const sequence = [
+    { name: 'Inhale', duration: 4, instruction: 'Fill your lungs slowly' },
+    { name: 'Hold', duration: 4, instruction: 'Pause and be still' },
+    { name: 'Exhale', duration: 8, instruction: 'Release all tension' },
+    { name: 'Rest', duration: 4, instruction: 'Quiet moment' },
+  ] as const;
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setTimer((prev) => {
+        if (prev <= 1) {
+          const nextIdx = (phaseIdx + 1) % sequence.length;
+          setPhaseIdx(nextIdx);
+          return sequence[nextIdx].duration;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [phaseIdx]);
+
+  return (
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-[#F7F8F2]/98 backdrop-blur-3xl animate-in fade-in">
+      <button onClick={onClose} className="absolute top-12 right-12 text-[#184D37] opacity-60 uppercase tracking-[0.3em] text-[10px] font-bold">Close Ritual — Return</button>
+      <div className="text-center px-6 max-w-xs">
+        <div className="relative flex items-center justify-center w-64 h-64 mx-auto mb-16">
+          <div className={`absolute rounded-full bg-[#184D37]/5 border border-[#184D37]/10 transition-all ease-in-out duration-[4000ms] ${sequence[phaseIdx].name === 'Inhale' || sequence[phaseIdx].name === 'Hold' ? 'scale-150 opacity-100' : 'scale-100 opacity-40'}`} />
+          <div className="z-10 flex flex-col items-center">
+             <span className="material-icons-outlined text-4xl mb-4 opacity-30 text-[#184D37]">spa</span>
+             <div className="text-4xl font-light italic serif lowercase text-[#184D37]">{sequence[phaseIdx].name}</div>
+             <div className="text-[12px] tracking-[0.2em] opacity-40 mt-4 uppercase font-bold text-[#184D37]">{timer}s</div>
+          </div>
+        </div>
+        <p className="text-[14px] serif italic opacity-50 text-[#184D37]">{sequence[phaseIdx].instruction}</p>
+      </div>
+    </div>
+  );
+};
+
+const ContentSection = ({ id, onBack }: { id: SectionId, onBack: () => void }) => {
+  useEffect(() => { window.scrollTo(0, 0); }, [id]);
+  if (!id) return null;
+  const content = (SECTION_CONTENT as any)[id];
+  return (
+    <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 bg-[#F7F8F2] min-h-screen">
+      <div className="relative h-80">
+        <img src={content.image} className="w-full h-full object-cover brightness-105" alt={content.title} />
+        <button onClick={onBack} className="absolute top-10 left-6 w-10 h-10 flex items-center justify-center bg-white/40 backdrop-blur-xl rounded-full text-[#184D37] shadow-sm z-[60]"><span className="material-icons-outlined">arrow_back</span></button>
+      </div>
+      <div className="px-6 -mt-16 relative z-10 pb-32">
+        <div className="bg-white/95 backdrop-blur-md rounded-[3rem] p-8 md:p-12 shadow-2xl border border-white/40">
+          <span className="text-[10px] uppercase tracking-[0.4em] font-bold text-[#184D37]/40 block mb-3">{content.subtitle}</span>
+          <h2 className="text-4xl font-light serif text-[#184D37] mb-10">{content.title}</h2>
+          <p className="text-[17px] leading-relaxed text-[#184D37]/80 font-light serif italic mb-10 pb-6 border-b border-[#184D37]/5">{content.intro}</p>
+          <div className="space-y-12">
+            {content.body?.map((item: any, i: number) => (
+              <div key={i} className="group">
+                <h4 className="text-[11px] uppercase tracking-[0.2em] font-bold text-[#184D37]/70 mb-3">{item.h}</h4>
+                <p className="text-[16px] leading-relaxed text-[#184D37]/60 font-light">{item.p}</p>
+              </div>
+            ))}
+          </div>
+          <SectionChat sectionId={id} />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const GuidanceCard = ({ id, title, description, color, onClick }: { id: SectionId, title: string, description: string, color: string, onClick?: (id: SectionId) => void }) => (
+  <div className={`w-full ${color} p-10 rounded-[2.5rem] shadow-sm space-y-4 hover:shadow-md transition-shadow cursor-pointer`} onClick={() => onClick?.(id)}>
+    <h3 className="text-[26px] font-light serif text-[#184D37]">{title}</h3>
+    <p className="text-[14px] leading-relaxed opacity-60 text-[#184D37]">{description}</p>
+    <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] pt-2 text-[#184D37] opacity-80">EXPLORE RITUALS <span className="material-icons-outlined text-sm">arrow_forward</span></div>
+  </div>
+);
+
+const App = () => {
+  const [activeTab, setActiveTab] = useState<'home' | 'chat'>('home');
+  const [activeSection, setActiveSection] = useState<SectionId>(null);
+  const [chatInput, setChatInput] = useState('');
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [isTyping, setIsTyping] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [showSOS, setShowSOS] = useState(false);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const handleSendMessage = async (customPrompt?: string) => {
+    const input = customPrompt || chatInput;
+    if (!input.trim()) return;
+    if (activeTab !== 'chat') setActiveTab('chat');
+    setActiveSection(null);
+    const newUserMessage: Message = { role: 'user', text: input };
+    setMessages(prev => [...prev, newUserMessage]);
+    setChatInput('');
+    setIsTyping(true);
+    try {
+      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+      const history = messages.map(m => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: m.text }]
+      }));
+      const response = await ai.models.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: [...history, { role: 'user', parts: [{ text: input }] }],
+        config: { systemInstruction: SVETLANA_SYSTEM_BASE }
+      });
+      setMessages(prev => [...prev, { role: 'bot', text: response.text || "I am here with you." }]);
+    } catch (e) {
+      console.error(e);
+      setMessages(prev => [...prev, { role: 'bot', text: "I am taking a quiet moment. Please try again shortly." }]);
+    } finally { setIsTyping(false); }
+  };
+
+  const navigateToSection = (id: SectionId) => {
+    setActiveSection(id);
+    setIsMenuOpen(false);
+    setActiveTab('home');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => { if (activeTab === 'chat') chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, isTyping, activeTab]);
+
+  return (
+    <div className="max-w-md mx-auto min-h-screen relative font-sans bg-[#F7F8F2] text-[#184D37]">
+      {showSOS && <SOSBreathing onClose={() => setShowSOS(false)} />}
+      
+      {/* Dropdown Menu Overlay */}
+      {isMenuOpen && (
+        <div className="fixed inset-0 z-[200] bg-[#F7F8F2]/98 backdrop-blur-3xl animate-in fade-in duration-500 flex flex-col">
+            <div className="h-28 flex items-center justify-end px-10 pt-6">
+                <button onClick={() => setIsMenuOpen(false)} className="text-[#C5A059] transition-transform active:scale-90">
+                    <span className="material-icons-outlined text-4xl">close</span>
+                </button>
+            </div>
+            <div className="flex-1 flex flex-col items-center justify-center -mt-10">
+                <nav className="flex flex-col space-y-6 text-center">
+                    <button onClick={() => { setActiveTab('home'); setActiveSection(null); setIsMenuOpen(false); }} className={`text-[20px] serif italic transition-all ${activeTab === 'home' && !activeSection ? 'text-[#184D37]' : 'text-[#184D37]/60'}`}>Front Sanctuary</button>
+                    {['hormone-cascade', 'foundation-habits', 'mental-shift', 'nourishing-recipes', 'symptoms-guide'].map((id) => (
+                        <button key={id} onClick={() => navigateToSection(id as SectionId)} className={`text-[20px] serif italic transition-all ${activeSection === id ? 'text-[#184D37]' : 'text-[#184D37]/60'}`}>
+                          {(SECTION_CONTENT as any)[id].title.split(' — ')[0]}
+                        </button>
+                    ))}
+                    <button onClick={() => { setActiveTab('chat'); setIsMenuOpen(false); }} className={`text-[20px] serif italic transition-all ${activeTab === 'chat' ? 'text-[#184D37]' : 'text-[#184D37]/60'}`}>Svetlana AI Guide</button>
+                </nav>
+            </div>
+        </div>
+      )}
+
+      {activeTab === 'home' && !activeSection && (
+        <main className="animate-in fade-in pb-40">
+          <header className="w-full pt-10 pb-12 px-8 bg-[#E9F2ED]/60 rounded-b-[3.5rem] shadow-sm relative overflow-hidden flex flex-col items-center">
+            <div className="absolute left-8 top-12">
+              <span onClick={() => setIsMenuOpen(true)} className="material-icons-outlined text-[#C5A059] cursor-pointer text-3xl">menu</span>
+            </div>
+            <div className="absolute right-8 top-12">
+              <button onClick={() => setActiveTab('chat')} className="text-[#C5A059]">
+                <span className="material-icons-outlined text-3xl">auto_awesome</span>
+              </button>
+            </div>
+            <div className="w-20 h-20 rounded-full border-[0.5px] border-[#184D37]/20 flex items-center justify-center mb-6 relative">
+                <span className="serif text-4xl italic text-[#184D37] mt-1 font-light">S</span>
+            </div>
+            <h2 className="text-[10px] uppercase tracking-[0.55em] font-semibold text-[#184D37] opacity-90">SVETLANA SMOLYAEVA</h2>
+          </header>
+          
+          <div className="px-8 space-y-6 pt-12">
+            <div className="text-center space-y-4">
+              <h1 className="text-[42px] font-light leading-tight serif text-[#0D2B1E]">Your Sanctuary <br/>for Transition.</h1>
+              <p className="text-[16px] leading-relaxed font-light opacity-50 px-6">Wisdom and supportive rituals for <br/>your unique journey.</p>
+              <div className="pt-6">
+                <span className="text-[11px] uppercase tracking-[0.45em] font-bold text-[#184D37]">TODAY'S AFFIRMATION</span>
+              </div>
+            </div>
+            
+            <DailyAffirmation />
+
+            {/* NEW Grounding Button under Affirmation box */}
+            <div className="flex justify-center -mt-2 animate-in fade-in slide-in-from-bottom-2 duration-700 delay-300">
+               <button 
+                  onClick={() => setShowSOS(true)} 
+                  className="bg-[#184D37]/5 hover:bg-[#184D37]/10 transition-colors px-6 py-2.5 rounded-full border border-[#184D37]/10 flex items-center gap-2 group"
+               >
+                  <span className="material-icons-outlined text-sm text-[#184D37]/60 group-hover:text-[#184D37] transition-colors">spa</span>
+                  <span className="text-[10px] uppercase tracking-[0.25em] font-bold text-[#184D37]/70 group-hover:text-[#184D37] transition-colors">I need to ground myself</span>
+               </button>
+            </div>
+            
+            <div className="relative rounded-[2.5rem] overflow-hidden aspect-[4/3] shadow-inner mt-12">
+              <img src={FLOWERS_IMAGE_URL} className="w-full h-full object-cover opacity-80 mix-blend-multiply transition-all duration-1000" alt="Soft Flowers" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#F7F8F2] via-transparent to-transparent opacity-80"></div>
+            </div>
+            
+            <div className="space-y-6 pt-6">
+              <GuidanceCard id="hormone-cascade" title="Hormone Cascade — Seasons" description="The changing seasons — inner light shifts." color="bg-[#E9F2ED]" onClick={(id) => navigateToSection(id)} />
+              <GuidanceCard id="foundation-habits" title="Foundation Habits — Bedrock" description="Weaving strength — nurturing the roots." color="bg-[#F8F1F1]" onClick={(id) => navigateToSection(id)} />
+              <GuidanceCard id="mental-shift" title="The Mental Shift — Recalibration" description="Mindset curation — the Second Spring." color="bg-[#E9F2ED]" onClick={(id) => navigateToSection(id)} />
+              <GuidanceCard id="nourishing-recipes" title="Nourishing Rituals — High Art" description="Curating your vitality — through the banquet." color="bg-[#F8F1F1]" onClick={(id) => navigateToSection(id)} />
+              <GuidanceCard id="symptoms-guide" title="Symptoms Guide — Sanctuary" description="Relief rituals — for internal harmony." color="bg-[#E9F2ED]" onClick={(id) => navigateToSection(id)} />
+            </div>
+            
+            <button onClick={() => setActiveTab('chat')} className="w-full bg-[#184D37] text-white py-6 rounded-full text-[12px] font-bold uppercase tracking-[0.3em] shadow-lg mt-10">BEGIN OUR CONVERSATION</button>
+          </div>
+        </main>
+      )}
+
+      {activeSection && activeTab === 'home' && <ContentSection id={activeSection} onBack={() => setActiveSection(null)} />}
+
+      {activeTab === 'chat' && (
+        <main className="flex flex-col h-screen overflow-hidden bg-[#F7F8F2] relative">
+          <div className="shrink-0 bg-white shadow-sm z-50">
+            <div className="h-16 flex items-center justify-between px-6 border-b border-black/5">
+                <button onClick={() => { setActiveTab('home'); setActiveSection(null); }} className="material-icons-outlined text-[#184D37] text-xl">chevron_left</button>
+                <span className="serif italic text-[17px] font-medium text-[#184D37]">Svetlana AI</span>
+                <button onClick={() => setIsMenuOpen(true)} className="material-icons-outlined text-[#C5A059] text-xl">menu</button>
+            </div>
+            <div className="relative h-28 overflow-hidden flex items-center justify-center">
+                <img src={CHAT_HEADER_BG} className="absolute inset-0 w-full h-full object-cover brightness-[1.02]" alt="Eucalyptus" />
+                <div className="absolute inset-0 bg-[#E9F2ED]/10 backdrop-blur-[1px]"></div>
+                <div className="relative z-10 bg-white/80 backdrop-blur-2xl rounded-3xl p-2.5 text-center border border-white/50 shadow-xl max-w-[180px] w-full">
+                    <div className="w-9 h-9 rounded-full border border-[#184D37]/15 flex items-center justify-center bg-white/60 mx-auto mb-1">
+                      <span className="serif text-lg italic text-[#184D37]">S</span>
+                    </div>
+                    <div className="text-[7px] uppercase tracking-[0.45em] font-bold text-[#184D37]/70">Wellness Guide</div>
+                </div>
+            </div>
+          </div>
+          
+          <div className="flex-1 overflow-y-auto px-6 py-8 space-y-10 no-scrollbar bg-[#F7F8F2] flex flex-col justify-start">
+            {messages.length === 0 && (
+                <div className="text-center opacity-30 italic serif text-[15px] pt-12 animate-in fade-in duration-1000">How can I support your wellbeing today?</div>
+            )}
+            {messages.map((m, i) => (
+              <div key={i} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'} space-y-2.5 w-full`}>
+                <div className={`text-[8px] uppercase tracking-[0.3em] font-bold opacity-30 px-1`}>
+                    {m.role === 'user' ? 'YOU' : 'SVETLANA GUIDE'}
+                </div>
+                <div className={`flex items-end gap-3 ${m.role === 'user' ? 'flex-row-reverse' : 'flex-row'} max-w-[92%]`}>
+                    <div className={`px-5 py-4 rounded-[2rem] shadow-sm text-[14px] leading-relaxed transition-all ${m.role === 'user' ? 'bg-[#184D37] text-white rounded-tr-none' : 'bg-white text-[#184D37]/75 border border-[#184D37]/5 italic serif rounded-tl-none'}`}>
+                        {m.text}
+                    </div>
+                    {m.role === 'bot' && (
+                        <div className="w-7 h-7 rounded-full bg-white border border-[#184D37]/10 flex-shrink-0 flex items-center justify-center shadow-sm">
+                            <span className="material-icons-outlined text-xs opacity-40 text-[#184D37]">spa</span>
+                        </div>
+                    )}
+                </div>
+              </div>
+            ))}
+            {isTyping && <div className="text-[9px] opacity-30 animate-pulse italic pl-2 serif">Svetlana is reflecting...</div>}
+            <div ref={chatEndRef} className="h-32 shrink-0" />
+          </div>
+
+          <div className="p-5 bg-white/95 backdrop-blur-xl border-t border-[#184D37]/5 z-50 fixed bottom-0 left-0 right-0 max-w-md mx-auto">
+            <div className="flex items-center gap-3">
+              <div className="flex-1 bg-[#F7F8F2] rounded-2xl border border-[#184D37]/5 px-5 py-4 shadow-inner">
+                <input 
+                    type="text" 
+                    value={chatInput} 
+                    onChange={(e) => setChatInput(e.target.value)} 
+                    onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()} 
+                    placeholder="Message your guide..." 
+                    className="w-full bg-transparent text-sm focus:outline-none italic text-[#184D37]/70" 
+                />
+              </div>
+              <button onClick={() => handleSendMessage()} className="w-12 h-12 bg-[#F59E0B] text-white rounded-2xl flex items-center justify-center shadow-lg active:scale-90 transition-transform">
+                <span className="material-icons-outlined text-lg">send</span>
+              </button>
+            </div>
+            <p className="mt-3 text-[8px] text-center opacity-30 leading-relaxed uppercase tracking-[0.1em] font-semibold px-6 serif italic">
+              Educational guidance — not medical advice or diagnosis.
+            </p>
+          </div>
+        </main>
+      )}
+
+      {/* Floating Buttons: Only show on Home tab to avoid covering Chat input */}
+      {activeTab === 'home' && (
+        <nav className="fixed bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-4 z-[110]">
+          <button onClick={() => setShowSOS(true)} className="bg-[#F8EBEB]/95 backdrop-blur-xl border border-white p-4 rounded-full shadow-2xl flex items-center justify-center transition-transform active:scale-95">
+            <span className="material-icons-outlined text-2xl text-[#184D37]">spa</span>
+          </button>
+          <button onClick={() => { setActiveSection(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="bg-white/95 backdrop-blur-xl border border-white px-8 py-4 rounded-[2.5rem] shadow-2xl flex items-center justify-center transition-transform active:scale-95">
+            <span className="material-icons-outlined text-2xl text-[#184D37]">home</span>
+          </button>
+        </nav>
+      )}
+    </div>
+  );
+};
+
+const root = createRoot(document.getElementById('root')!);
+root.render(<App />);
